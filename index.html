@@ -96,6 +96,7 @@ aside{width:330px;flex:none;border-left:1px solid var(--line);background:var(--p
 .sidehead span{color:var(--muted);font:500 12px var(--mono)}
 #list{list-style:none;margin:0;padding:6px;overflow:auto;flex:1}
 .row{position:relative;border-radius:9px;overflow:hidden;margin-bottom:2px}
+.row:not(.swiping) .del{display:none}
 .row .del{position:absolute;inset:0;background:#c8381c;color:#fff;display:flex;align-items:center;justify-content:flex-end;padding-right:18px;font-weight:600;font-size:14px;gap:6px}
 .item{position:relative;display:flex;gap:10px;padding:8px;border-radius:9px;cursor:pointer;align-items:flex-start;background:var(--panel);touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .item.anim{transition:transform .22s ease}
@@ -192,8 +193,8 @@ a.btn{text-decoration:none}
         <hr>
         <button data-act="save">Save project file (.json)</button>
         <button data-act="open">Open project file…</button>
-        <button data-act="new">Start a new plan</button>
-        <div style="padding:6px 10px 2px;color:#9a9fa5;font-size:11px">Build 2026-12-17b</div>
+        <button data-act="new">Clear plan &amp; start new<small>Option to save the report first</small></button>
+        <div style="padding:6px 10px 2px;color:#9a9fa5;font-size:11px">Build 2026-12-17c</div>
       </div>
       <input type="file" id="bgFile" accept="image/*" hidden>
       <input type="file" id="projFile" accept=".json,application/json" hidden>
@@ -244,7 +245,7 @@ a.btn{text-decoration:none}
       </div>
     </section>
     <aside>
-      <div class="sidehead"><h3>Photos</h3><span id="count">0</span></div>
+      <div class="sidehead"><h3>Photos</h3><span><span id="count">0</span><button class="linkbtn hidden" id="clearAll" style="margin-left:10px;font:500 12.5px var(--sans)">Clear all</button></span></div>
       <ol id="list"></ol>
       <div class="tip" id="tip">Pins come from each photo's GPS. Direction comes from the compass heading (most iPhones record it, many Android phones don't). Swipe a photo left to delete it. If a photo has no location or direction, you can place it or set its direction by hand.</div>
     </aside>
@@ -342,6 +343,38 @@ function busy(msg) {
   if (!busyEl) { busyEl = document.createElement('div'); busyEl.className = 'busy'; busyEl.innerHTML = '<div></div>'; document.body.appendChild(busyEl); }
   busyEl.firstChild.textContent = msg;
 }
+function choose(msg, options) { // options: [{label, value, primary, danger}]; resolves value or null
+  return new Promise(res => {
+    const d = document.createElement('div'); d.className = 'dialog';
+    d.innerHTML = `<div class="box"><p>${esc(msg)}</p><div class="row" style="flex-wrap:wrap">${options.map((o, i) => `<button class="btn${o.primary ? ' primary' : ''}${o.danger ? ' danger' : ''}" data-i="${i}">${esc(o.label)}</button>`).join('')}</div></div>`;
+    d.addEventListener('click', e => { const b = e.target.closest('button'); if (b || e.target === d) { d.remove(); res(b ? options[+b.dataset.i].value : null); } });
+    document.body.appendChild(d);
+  });
+}
+function clearPlan() {
+  S.photos = []; S.origin = null; S.bg = null; S.title = 'Site Photo Location Plan'; $('#title').value = S.title;
+  selectedId = null; openId = null; placingId = null; mode = 'view'; view = { k: 4, tx: 300, ty: 300 };
+  render(); return save(true);
+}
+async function startNewPlan() {
+  if (!S.photos.length && !S.bg) { clearPlan(); return; }
+  const n = S.photos.length;
+  const v = await choose(`Clear this plan and start a new one? All ${n} photo${n === 1 ? '' : 's'}, captions and pin positions will be removed from this device.`, [
+    { label: 'Cancel', value: null },
+    { label: 'Clear without saving', value: 'clear', danger: true },
+    { label: 'Save report, then clear', value: 'save', primary: true }]);
+  if (!v) return;
+  if (v === 'save') {
+    busy('Building report…');
+    let h; try { h = await buildReport(); } catch (e) { busy(null); toast('Couldn’t build the report, so nothing was cleared.'); return; }
+    busy(null);
+    const ok = await saveFile(slug() + '-photo-plan.html', h);
+    if (ok === false) { toast('The report wasn’t saved, so the plan was kept.', 4500); return; }
+  }
+  await clearPlan();
+  toast(v === 'save' ? 'Report saved. Plan cleared and ready for new photos.' : 'Plan cleared and ready for new photos.', 4500);
+}
+$('#clearAll').onclick = startNewPlan;
 function ask(msg, ok = 'OK') {
   return new Promise(res => {
     const d = document.createElement('div'); d.className = 'dialog';
@@ -364,22 +397,30 @@ function idb() {
 async function idbPut(v) { const db = await idb(); return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, 'draft'); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
 async function idbGet() { const db = await idb(); return new Promise((res, rej) => { const r = db.transaction('kv').objectStore('kv').get('draft'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
 const snapshot = () => ({ v: 1, title: S.title, origin: S.origin, bg: S.bg, base: S.base, photos: S.photos });
-let saveT; function save() { clearTimeout(saveT); saveT = setTimeout(() => { idbPut(snapshot()).catch(() => {}); }, 600); }
+let saveT, dirty = false;
+function save(now) {
+  clearTimeout(saveT); dirty = true;
+  const go = () => { dirty = false; return idbPut(snapshot()).catch(() => {}); };
+  if (now) return go();
+  saveT = setTimeout(go, 600);
+}
+window.addEventListener('pagehide', () => { if (dirty) save(true); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && dirty) save(true); });
 
 /* ---------- downloads ---------- */
 let dl = null;
 (async () => { try { if (window.claude && window.claude.use) dl = await window.claude.use('downloads'); } catch (e) {} })();
 async function saveFile(filename, data) {
   if (dl) {
-    try { await dl.save({ filename, data }); toast('Saved ' + filename); }
-    catch (e) { if (e && e.code === 'declined') return; toast('Could not save: ' + ((e && (e.message || e.code)) || 'unavailable')); }
-    return;
+    try { await dl.save({ filename, data }); toast('Saved ' + filename); return true; }
+    catch (e) { if (e && e.code === 'declined') return false; toast('Could not save: ' + ((e && (e.message || e.code)) || 'unavailable')); return false; }
   }
   try {
     const blob = data instanceof Blob ? data : new Blob([data]);
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename;
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  } catch (e) { toast('Downloads aren’t available in this view.'); }
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return true;
+  } catch (e) { toast('Downloads aren’t available in this view.'); return false; }
 }
 
 /* ---------- geo ---------- */
@@ -690,6 +731,7 @@ function renderList() {
 }
 function renderChrome() {
   const has = S.photos.length > 0;
+  $('#clearAll').classList.toggle('hidden', !has && !S.bg);
   $('#empty').classList.toggle('hidden', has || !!S.bg);
   svg.classList.toggle('placing', !!placingId);
   svg.classList.toggle('mode-pins', mode === 'pins');
@@ -796,7 +838,7 @@ $('#list').addEventListener('pointermove', e => {
   const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
   if (!sw.on) {
     if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; } // vertical scroll
-    if (dx < -10 && Math.abs(dx) > Math.abs(dy) * 1.4) { sw.on = true; sw.it.classList.remove('anim'); try { sw.it.setPointerCapture(e.pointerId); } catch (_) {} }
+    if (dx < -10 && Math.abs(dx) > Math.abs(dy) * 1.4) { sw.on = true; sw.it.parentElement.classList.add('swiping'); sw.it.classList.remove('anim'); try { sw.it.setPointerCapture(e.pointerId); } catch (_) {} }
     else return;
   }
   sw.dx = Math.min(0, dx);
@@ -814,7 +856,7 @@ function endSwipe(e) {
     s0.it.style.transform = `translateX(${-w - 20}px)`;
     const row = s0.it.parentElement; row.style.height = row.offsetHeight + 'px';
     setTimeout(() => { row.classList.add('gone'); setTimeout(() => deleteWithUndo(s0.id), 200); }, 180);
-  } else s0.it.style.transform = '';
+  } else { s0.it.style.transform = ''; setTimeout(() => s0.it.parentElement && s0.it.parentElement.classList.remove('swiping'), 240); }
 }
 $('#list').addEventListener('pointerup', endSwipe);
 $('#list').addEventListener('pointercancel', endSwipe);
@@ -1033,7 +1075,7 @@ async function buildPlanSVG(W, H, linkPins) {
   const north = `<g transform="translate(${W - 34} 44)"><text y="-19" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-weight="600" font-size="12" fill="#1c2228">N</text><circle r="14" fill="#fff" stroke="#1c2228" stroke-width="1.5"/><path d="M0 -11L6 7L0 3L-6 7Z" fill="#1c2228"/></g>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${W} ${H}" id="plan">${bg}${pins}${north}${sbar}</svg>`;
 }
-const BUILD = '2026-12-17b';
+const BUILD = '2026-12-17c';
 async function buildReport() {
   // Works without JavaScript (iPhone file previews and email previews block scripts).
   // Each photo card is full size in the index, so photos are always viewable by scrolling.
@@ -1170,7 +1212,7 @@ $('#menu').addEventListener('click', async e => {
   if (a === 'open') $('#projFile').click();
   if (a === 'bg') $('#bgFile').click();
   if (a === 'bgremove') { S.bg = null; if (mode === 'bg') mode = 'view'; render(); save(); }
-  if (a === 'new') { if (await ask('Clear all photos and start a new plan? Save a project file first if you want to keep this one.', 'Start new')) { S.photos = []; S.origin = null; S.bg = null; S.base = 'satellite'; $('#baseSel').value = S.base; S.title = 'Site Photo Location Plan'; $('#title').value = S.title; selectedId = null; mode = 'view'; view = { k: 4, tx: 300, ty: 300 }; render(); save(); } }
+  if (a === 'new') startNewPlan();
 });
 $('#projFile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;

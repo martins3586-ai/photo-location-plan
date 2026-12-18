@@ -193,6 +193,7 @@ a.btn{text-decoration:none}
         <button data-act="save">Save project file (.json)</button>
         <button data-act="open">Open project file…</button>
         <button data-act="new">Start a new plan</button>
+        <div style="padding:6px 10px 2px;color:#9a9fa5;font-size:11px">Build 2026-12-17b</div>
       </div>
       <input type="file" id="bgFile" accept="image/*" hidden>
       <input type="file" id="projFile" accept=".json,application/json" hidden>
@@ -1026,53 +1027,64 @@ async function buildPlanSVG(W, H, linkPins) {
   const im = await imageryDataURL(v, W, H);
   let bg = im ? `<image href="${im}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none"/><text x="${W - 8}" y="${H - 8}" text-anchor="end" font-size="10" fill="#fff" font-family="Arial" style="paint-order:stroke" stroke="rgba(0,0,0,.6)" stroke-width="2">${esc(attribLine())}</text>` : '';
   if (S.bg) bg += `<g transform="translate(${v.tx} ${v.ty}) scale(${v.k})"><image href="${S.bg.src}" x="${-S.bg.w / 2}" y="${-S.bg.h / 2}" width="${S.bg.w}" height="${S.bg.h}" preserveAspectRatio="none" opacity="${S.bg.opacity}" transform="${bgTransform(S.bg)}"/></g>`;
-  const pins = placed().map(p => { const n = numOf(p), g = pinSVG(p, n, p.wx * v.k + v.tx, p.wy * v.k + v.ty, false); return linkPins ? `<a href="#p${n}" xlink:href="#p${n}">${g}</a>` : g; }).join('');
+  const pins = placed().map(p => { const n = numOf(p), g = pinSVG(p, n, p.wx * v.k + v.tx, p.wy * v.k + v.ty, false, linkPins ? 1.7 : 1); return linkPins ? `<a href="#p${n}" xlink:href="#p${n}">${g}</a>` : g; }).join('');
   const sb = scaleBar(v.k, 120);
   const sbar = sb ? `<g transform="translate(20 ${H - 34})"><rect x="-8" y="-16" width="${Math.max(sb.px, 120) + 16}" height="40" rx="4" fill="#fff" opacity=".85"/><path d="M0 -8V0H${sb.px.toFixed(1)}V-8" fill="none" stroke="#1c2228" stroke-width="2"/><text y="16" font-size="11" font-family="IBM Plex Mono,Menlo,monospace" fill="#1c2228">${esc(sb.label)}</text></g>` : '';
   const north = `<g transform="translate(${W - 34} 44)"><text y="-19" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-weight="600" font-size="12" fill="#1c2228">N</text><circle r="14" fill="#fff" stroke="#1c2228" stroke-width="1.5"/><path d="M0 -11L6 7L0 3L-6 7Z" fill="#1c2228"/></g>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${W} ${H}" id="plan">${bg}${pins}${north}${sbar}</svg>`;
 }
+const BUILD = '2026-12-17b';
 async function buildReport() {
-  // Works without JavaScript (file previews on phones and in email often block scripts):
-  // every pin and photo card is a plain link to #pN, and CSS :target shows that photo's viewer.
+  // Works without JavaScript (iPhone file previews and email previews block scripts).
+  // Each photo card is full size in the index, so photos are always viewable by scrolling.
+  // Pins and cards link to #pN; CSS :target turns that card into a full-screen viewer.
   const W = 1000, b = contentBounds();
   const aspect = b ? Math.max(12, b.y1 - b.y0) / Math.max(12, b.x1 - b.x0) : 0.7;
   const H = Math.round(Math.min(1300, Math.max(480, (W - 140) * aspect + 140)));
   const N = S.photos.length;
-  const data = S.photos.map((p, i) => ({ n: i + 1, src: p.src, thumb: p.thumb || p.src, cap: captionOf(p), meta: metaLine(p), placed: p.wx != null, earth: latLonOf(p) ? earthUrl(latLonOf(p), p.heading) : '' }));
-  const cards = data.map(d => `<a class="card" href="#p${d.n}"><img src="${d.thumb}" alt=""><span class="n${d.placed ? '' : ' off'}">${d.n}</span><b>${esc(d.cap)}</b><small>${esc(d.meta)}${d.placed ? '' : ' · not on plan'}</small></a>`).join('');
-  const views = data.map(d => `<div class="lb" id="p${d.n}"><a class="bg" href="#_" aria-label="Close"></a>
-<figure><img src="${d.src}" alt="${esc(d.cap)}" loading="lazy"><figcaption><b>${d.n}. ${esc(d.cap)}</b><small>${esc(d.meta)}</small>${d.earth ? `<a class="earth" href="${esc(d.earth)}" target="_blank" rel="noopener">View in Google Earth ↗</a>` : ''}</figcaption></figure>
-<a class="nav x" href="#_" aria-label="Close">✕</a>${d.n > 1 ? `<a class="nav pv" href="#p${d.n - 1}" aria-label="Previous">‹</a>` : ''}${d.n < N ? `<a class="nav nx" href="#p${d.n + 1}" aria-label="Next">›</a>` : ''}<span class="count">${d.n} / ${N}</span></div>`).join('\n');
+  const data = S.photos.map((p, i) => ({ n: i + 1, src: p.src, cap: captionOf(p), meta: metaLine(p), placed: p.wx != null, earth: latLonOf(p) ? earthUrl(latLonOf(p), p.heading) : '' }));
+  const cards = data.map(d => `<div class="card" id="p${d.n}">
+<a class="open" href="#p${d.n}"><span class="ph"><img src="${d.src}" alt="${esc(d.cap)}"><span class="n${d.placed ? '' : ' off'}">${d.n}</span></span>
+<span class="txt"><b>${d.n}. ${esc(d.cap)}</b><small>${esc(d.meta)}${d.placed ? '' : ' · not on plan'}</small></span></a>
+${d.earth ? `<a class="earth" href="${esc(d.earth)}" target="_blank" rel="noopener">View in Google Earth ↗</a>` : ''}
+<a class="nav x" href="#plan" aria-label="Close">✕</a>${d.n > 1 ? `<a class="nav pv" href="#p${d.n - 1}" aria-label="Previous">‹</a>` : ''}${d.n < N ? `<a class="nav nx" href="#p${d.n + 1}" aria-label="Next">›</a>` : ''}<span class="count">${d.n} / ${N}</span></div>`).join('\n');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(S.title)}</title>
 <style>
+html{scroll-behavior:smooth}
 body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1c2228;background:#f3f1eb}
 header{padding:22px 26px 14px;border-bottom:4px solid #e4572e;background:#fff}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:#6b7178}
 .wrap{max-width:1100px;margin:0 auto;padding:20px}
 .plan{background:#fff;border:1px solid #dcd7cb;border-radius:10px;overflow:hidden}.plan svg{display:block;width:100%;height:auto}
-.pin{cursor:pointer}.pin .hit{fill:transparent}.cone{fill:rgba(228,87,46,.2);stroke:#e4572e;stroke-width:1.2}.ray{stroke:#e4572e;stroke-width:2.2;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.pin .hit{fill:transparent}.cone{fill:rgba(228,87,46,.2);stroke:#e4572e;stroke-width:1.2}.ray{stroke:#e4572e;stroke-width:2.2;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .dot{fill:#1c2228;stroke:#fff;stroke-width:2.5}.nodir .dot{fill:#6b7178}a:hover .dot{fill:#e4572e}.num{fill:#fff;font:600 12px Menlo,Consolas,monospace;text-anchor:middle;pointer-events:none}
 h2{font-size:14px;letter-spacing:.06em;text-transform:uppercase;margin:26px 0 12px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
-.card{position:relative;display:block;text-decoration:none;border:1px solid #dcd7cb;background:#fff;border-radius:10px;padding:0 0 12px;overflow:hidden;color:inherit}
-.card img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;margin-bottom:10px}.card b,.card small{display:block;padding:0 12px}.card small{color:#6b7178;margin-top:3px;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.card{position:relative;border:1px solid #dcd7cb;background:#fff;border-radius:10px;overflow:hidden;scroll-margin-top:12px}
+.card .open{display:block;color:inherit;text-decoration:none}
+.card .ph{position:relative;display:block}
+.card img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
+.card .txt{display:block;padding:10px 12px 12px}.card b,.card small{display:block}.card small{color:#6b7178;margin-top:3px;font-size:12px}
 .card .n{position:absolute;left:10px;top:10px;width:28px;height:28px;border-radius:50%;background:#1c2228;color:#fff;font:600 12px Menlo,monospace;display:flex;align-items:center;justify-content:center;border:2px solid #fff}.card .n.off{background:#6b7178}
-.lb{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:16px;z-index:9}.lb:target{display:flex}
-.lb .bg{position:absolute;inset:0;background:rgba(14,17,20,.96)}
-.lb figure{position:relative;margin:0;display:flex;flex-direction:column;align-items:center;max-width:100%;max-height:100%}
-.lb img{max-width:100%;max-height:76vh;border-radius:6px;display:block}
-.lb figcaption{color:#fff;text-align:center;margin-top:12px;max-width:800px}.lb figcaption b{font-size:18px}.lb figcaption small{display:block;color:#c9c4b8;margin-top:4px}
-.lb .earth{display:inline-block;margin-top:8px;color:#ffb199;font-size:14px}
-.lb .nav{position:absolute;display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.92);color:#1c2228;text-decoration:none;font-size:22px;line-height:1}
-.lb .x{top:14px;right:14px}.lb .pv{left:12px;top:50%;margin-top:-22px}.lb .nx{right:12px;top:50%;margin-top:-22px}
-.lb .count{position:absolute;top:24px;left:18px;color:#c9c4b8;font:600 12px Menlo,monospace}
+.card .earth{display:inline-block;margin:0 12px 12px;color:#c4471f;font-size:13px}
+.card .nav,.card .count{display:none}
+/* full-screen viewer when a photo is the link target */
+.card:target{position:fixed;inset:0;z-index:9;border:0;border-radius:0;background:#0e1114;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:64px 12px 16px;overflow:auto}
+.card:target .open{width:100%;display:flex;flex-direction:column;align-items:center}
+.card:target img{width:auto;max-width:100%;max-height:72vh;aspect-ratio:auto;object-fit:contain;border-radius:6px}
+.card:target .n{display:none}
+.card:target .txt{color:#fff;text-align:center;max-width:800px}.card:target small{color:#c9c4b8}
+.card:target .earth{color:#ffb199;margin:0}
+.card:target .nav{position:fixed;display:flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.92);color:#1c2228;text-decoration:none;font-size:24px;line-height:1}
+.card:target .x{top:12px;right:12px}.card:target .pv{left:10px;top:50%;margin-top:-23px}.card:target .nx{right:10px;top:50%;margin-top:-23px}
+.card:target .count{display:block;position:fixed;top:26px;left:18px;color:#c9c4b8;font:600 12px Menlo,monospace}
+footer{color:#9a9fa5;font-size:11px;text-align:center;padding:10px 0 24px}
 </style></head><body>
-<header><h1>${esc(S.title)}</h1><p>${N} photos · ${esc(new Date().toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' }))} · Tap a pin or photo to view it</p></header>
-<div class="wrap"><div class="plan">${await buildPlanSVG(W, H, true)}</div><h2>Photo index</h2><div class="grid">${cards}</div></div>
-${views}
+<header><h1>${esc(S.title)}</h1><p>${N} photos · ${esc(new Date().toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' }))} · Tap a pin or photo to view it full screen</p></header>
+<div class="wrap"><div class="plan" id="plan">${await buildPlanSVG(W, H, true)}</div><h2>Photo index</h2><div class="grid">${cards}</div></div>
+<footer>Photo Location Plan · build ${BUILD}</footer>
 <script>
 document.addEventListener('keydown',function(e){var m=/^#p(\d+)$/.exec(location.hash);if(!m)return;var n=+m[1];
-if(e.key==='Escape')location.hash='_';if(e.key==='ArrowLeft'&&n>1)location.hash='p'+(n-1);if(e.key==='ArrowRight'&&n<${N})location.hash='p'+(n+1);});
+if(e.key==='Escape')location.hash='plan';if(e.key==='ArrowLeft'&&n>1)location.hash='p'+(n-1);if(e.key==='ArrowRight'&&n<${N})location.hash='p'+(n+1);});
 <\/script></body></html>`;
 }
 
